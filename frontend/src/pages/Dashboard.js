@@ -1,0 +1,379 @@
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
+import { Button } from '../components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
+import { Input } from '../components/ui/input';
+import { Label } from '../components/ui/label';
+import { Card } from '../components/ui/card';
+import { toast } from 'sonner';
+import { Plus, Database, LogOut, FileText, Trash2, ExternalLink } from 'lucide-react';
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+function Dashboard() {
+  const navigate = useNavigate();
+  const [user, setUser] = useState(null);
+  const [sheets, setSheets] = useState([]);
+  const [googleConnected, setGoogleConnected] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
+  const [sheetName, setSheetName] = useState('');
+  const [columns, setColumns] = useState([{ name: '', type: 'text' }]);
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    fetchUser();
+    checkGoogleConnection();
+    fetchSheets();
+  }, []);
+
+  const fetchUser = async () => {
+    try {
+      const response = await axios.get(`${API}/auth/me`, { withCredentials: true });
+      setUser(response.data);
+    } catch (error) {
+      navigate('/');
+    }
+  };
+
+  const checkGoogleConnection = async () => {
+    try {
+      const response = await axios.get(`${API}/google/status`, { withCredentials: true });
+      setGoogleConnected(response.data.connected);
+    } catch (error) {
+      console.error('Failed to check Google connection', error);
+    }
+  };
+
+  const fetchSheets = async () => {
+    try {
+      const response = await axios.get(`${API}/sheets`, { withCredentials: true });
+      setSheets(response.data);
+    } catch (error) {
+      toast.error('Failed to load sheets');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await axios.post(`${API}/auth/logout`, {}, { withCredentials: true });
+      navigate('/');
+    } catch (error) {
+      toast.error('Logout failed');
+    }
+  };
+
+  const handleConnectGoogle = () => {
+    const clientId = 'YOUR_GOOGLE_CLIENT_ID';
+    const redirectUri = encodeURIComponent(window.location.origin + '/google-callback');
+    const scope = encodeURIComponent('https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file');
+    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=${scope}&access_type=offline&prompt=consent`;
+    window.location.href = authUrl;
+  };
+
+  const addColumn = () => {
+    setColumns([...columns, { name: '', type: 'text' }]);
+  };
+
+  const removeColumn = (index) => {
+    setColumns(columns.filter((_, i) => i !== index));
+  };
+
+  const updateColumn = (index, field, value) => {
+    const newColumns = [...columns];
+    newColumns[index][field] = value;
+    setColumns(newColumns);
+  };
+
+  const handleCreateSheet = async () => {
+    if (!sheetName.trim()) {
+      toast.error('Sheet name is required');
+      return;
+    }
+
+    const validColumns = columns.filter(col => col.name.trim());
+    if (validColumns.length === 0) {
+      toast.error('At least one column is required');
+      return;
+    }
+
+    setCreating(true);
+    try {
+      const response = await axios.post(
+        `${API}/sheets`,
+        {
+          sheet_name: sheetName,
+          columns: validColumns
+        },
+        { withCredentials: true }
+      );
+      
+      toast.success('Sheet created successfully!');
+      setIsCreateDialogOpen(false);
+      setSheetName('');
+      setColumns([{ name: '', type: 'text' }]);
+      fetchSheets();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to create sheet');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDeleteSheet = async (sheetId) => {
+    if (!window.confirm('Are you sure you want to delete this sheet?')) return;
+
+    try {
+      await axios.delete(`${API}/sheets/${sheetId}`, { withCredentials: true });
+      toast.success('Sheet deleted');
+      fetchSheets();
+    } catch (error) {
+      toast.error('Failed to delete sheet');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100">
+        <div className="text-lg font-medium text-slate-600">Loading...</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">
+      <nav className="border-b bg-white/50 backdrop-blur-sm sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
+          <div className="flex items-center gap-2">
+            <Database className="h-8 w-8 text-orange-500" />
+            <h1 className="text-2xl font-bold tracking-tight">SheetBridge</h1>
+          </div>
+          <div className="flex items-center gap-4">
+            <Button 
+              data-testid="api-docs-nav-button"
+              variant="ghost" 
+              onClick={() => navigate('/api-docs')}
+              className="hover:bg-slate-100 h-10 px-4 rounded-md font-medium"
+            >
+              <FileText className="h-4 w-4 mr-2" />
+              API Docs
+            </Button>
+            <div className="flex items-center gap-3">
+              {user?.picture && <img src={user.picture} alt={user.name} className="h-8 w-8 rounded-full" />}
+              <span className="text-sm font-medium">{user?.name}</span>
+            </div>
+            <Button 
+              data-testid="logout-button"
+              variant="outline" 
+              onClick={handleLogout}
+              className="border-slate-300 hover:bg-slate-100 h-10 px-4 rounded-md font-medium"
+            >
+              <LogOut className="h-4 w-4 mr-2" />
+              Logout
+            </Button>
+          </div>
+        </div>
+      </nav>
+
+      <main className="max-w-7xl mx-auto px-6 py-12">
+        {!googleConnected && (
+          <Card className="bg-orange-50 border-orange-200 p-6 mb-8">
+            <div className="flex justify-between items-center">
+              <div>
+                <h3 className="font-semibold text-orange-900 mb-1">Connect Your Google Account</h3>
+                <p className="text-sm text-orange-700">To create sheets, you need to connect your Google account first.</p>
+              </div>
+              <Button 
+                data-testid="connect-google-button"
+                onClick={handleConnectGoogle}
+                className="bg-orange-500 hover:bg-orange-600 text-white h-10 px-6 rounded-md font-medium"
+              >
+                Connect Google
+              </Button>
+            </div>
+          </Card>
+        )}
+
+        <div className="flex justify-between items-center mb-8">
+          <div>
+            <h2 className="text-3xl font-bold tracking-tight mb-2">Your Sheets</h2>
+            <p className="text-slate-600">Manage your Google Sheets and API keys</p>
+          </div>
+          {googleConnected && (
+            <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+              <DialogTrigger asChild>
+                <Button 
+                  data-testid="create-sheet-button"
+                  className="bg-orange-500 hover:bg-orange-600 text-white h-10 px-6 rounded-md font-medium shadow-sm hover:shadow-md transition-all"
+                >
+                  <Plus className="h-4 w-4 mr-2" />
+                  Create Sheet
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle className="text-2xl font-bold">Create New Sheet</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-6 py-4">
+                  <div>
+                    <Label htmlFor="sheetName" className="text-sm font-medium mb-2 block">Sheet Name</Label>
+                    <Input
+                      data-testid="sheet-name-input"
+                      id="sheetName"
+                      value={sheetName}
+                      onChange={(e) => setSheetName(e.target.value)}
+                      placeholder="My Awesome Sheet"
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between items-center mb-3">
+                      <Label className="text-sm font-medium">Columns (ID column is auto-added)</Label>
+                      <Button 
+                        data-testid="add-column-button"
+                        size="sm" 
+                        variant="outline" 
+                        onClick={addColumn}
+                        className="h-8 px-3 text-sm"
+                      >
+                        <Plus className="h-3 w-3 mr-1" />
+                        Add Column
+                      </Button>
+                    </div>
+                    <div className="space-y-3">
+                      {columns.map((col, index) => (
+                        <div key={index} className="flex gap-3 items-start">
+                          <div className="flex-1">
+                            <Input
+                              data-testid={`column-name-input-${index}`}
+                              value={col.name}
+                              onChange={(e) => updateColumn(index, 'name', e.target.value)}
+                              placeholder="Column name"
+                            />
+                          </div>
+                          <select
+                            data-testid={`column-type-select-${index}`}
+                            value={col.type}
+                            onChange={(e) => updateColumn(index, 'type', e.target.value)}
+                            className="h-10 px-3 py-2 border border-slate-300 rounded-md bg-white text-sm"
+                          >
+                            <option value="text">Text</option>
+                            <option value="number">Number</option>
+                            <option value="date">Date</option>
+                          </select>
+                          {columns.length > 1 && (
+                            <Button
+                              data-testid={`remove-column-button-${index}`}
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => removeColumn(index)}
+                              className="h-10 w-10 p-0 text-red-600 hover:bg-red-50"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-3 pt-4">
+                    <Button
+                      data-testid="cancel-create-button"
+                      variant="outline"
+                      onClick={() => setIsCreateDialogOpen(false)}
+                      className="flex-1"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      data-testid="submit-create-button"
+                      onClick={handleCreateSheet}
+                      disabled={creating}
+                      className="flex-1 bg-orange-500 hover:bg-orange-600 text-white"
+                    >
+                      {creating ? 'Creating...' : 'Create Sheet'}
+                    </Button>
+                  </div>
+                </div>
+              </DialogContent>
+            </Dialog>
+          )}
+        </div>
+
+        {sheets.length === 0 ? (
+          <Card className="p-12 text-center">
+            <Database className="h-16 w-16 text-slate-300 mx-auto mb-4" />
+            <h3 className="text-xl font-semibold mb-2 text-slate-700">No sheets yet</h3>
+            <p className="text-slate-600 mb-6">Create your first sheet to get started with the API</p>
+            {googleConnected && (
+              <Button 
+                data-testid="empty-state-create-button"
+                onClick={() => setIsCreateDialogOpen(true)}
+                className="bg-orange-500 hover:bg-orange-600 text-white"
+              >
+                <Plus className="h-4 w-4 mr-2" />
+                Create Your First Sheet
+              </Button>
+            )}
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {sheets.map((sheet) => (
+              <Card key={sheet.sheet_id} className="p-6 hover:shadow-lg transition-shadow">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="flex-1">
+                    <h3 className="text-lg font-semibold mb-1">{sheet.sheet_name}</h3>
+                    <p className="text-sm text-slate-500">{sheet.schema.length} columns</p>
+                  </div>
+                  <Button
+                    data-testid={`delete-sheet-${sheet.sheet_id}`}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => handleDeleteSheet(sheet.sheet_id)}
+                    className="text-red-600 hover:bg-red-50 h-8 w-8 p-0"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+                
+                <div className="space-y-3">
+                  <div className="bg-slate-50 rounded-md p-3">
+                    <p className="text-xs text-slate-500 mb-1">API Key</p>
+                    <code className="text-xs font-mono break-all text-slate-700">{sheet.api_key}</code>
+                  </div>
+                  
+                  <div className="flex gap-2">
+                    <Button
+                      data-testid={`view-sheet-${sheet.sheet_id}`}
+                      size="sm"
+                      onClick={() => navigate(`/sheets/${sheet.sheet_id}`)}
+                      className="flex-1 bg-slate-900 hover:bg-slate-800 text-white"
+                    >
+                      View Details
+                    </Button>
+                    <Button
+                      data-testid={`open-google-${sheet.sheet_id}`}
+                      size="sm"
+                      variant="outline"
+                      onClick={() => window.open(`https://docs.google.com/spreadsheets/d/${sheet.google_sheet_id}`, '_blank')}
+                      className="h-9 w-9 p-0"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default Dashboard;
