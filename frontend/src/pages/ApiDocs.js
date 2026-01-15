@@ -6,6 +6,7 @@ import { ArrowLeft, Copy, Check } from 'lucide-react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { toast } from 'sonner';
+import { ModeToggle } from '../components/mode-toggle';
 
 function ApiDocs() {
   const navigate = useNavigate();
@@ -21,32 +22,33 @@ function ApiDocs() {
   const baseUrl = process.env.REACT_APP_BACKEND_URL;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">
-      <nav className="border-b bg-white/50 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-6 py-4">
+    <div className="min-h-screen bg-background text-foreground transition-colors">
+      <nav className="border-b bg-background/50 backdrop-blur-sm sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
           <Button 
             data-testid="back-from-docs"
             variant="ghost" 
             onClick={() => navigate(-1)}
-            className="hover:bg-slate-100"
+            className="hover:bg-accent h-10 px-4 rounded-md font-medium"
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back
           </Button>
+          <ModeToggle />
         </div>
       </nav>
 
       <main className="max-w-5xl mx-auto px-6 py-12">
         <div className="mb-12">
           <h1 className="text-4xl font-bold tracking-tight mb-4">API Documentation</h1>
-          <p className="text-lg text-slate-600">Complete reference for the SheetBridge API</p>
+          <p className="text-lg text-muted-foreground">Complete reference for the SheetBridge API</p>
         </div>
 
         <div className="space-y-8">
           <Card className="p-8">
             <h2 className="text-2xl font-semibold mb-4">Authentication</h2>
-            <p className="text-slate-600 mb-4">
-              All API requests require an API key in the <code className="bg-slate-100 px-2 py-1 rounded text-sm font-mono">X-API-Key</code> header.
+            <p className="text-muted-foreground mb-4">
+              All API requests require an API key in the <code className="bg-muted px-2 py-1 rounded text-sm font-mono">X-API-Key</code> header.
             </p>
             <div className="bg-slate-900 rounded-lg p-4 relative group">
               <button
@@ -75,7 +77,7 @@ function ApiDocs() {
                   <span className="bg-green-100 text-green-700 px-3 py-1 rounded-md font-mono text-sm font-semibold">GET</span>
                   <h3 className="text-xl font-semibold">Fetch Data</h3>
                 </div>
-                <p className="text-slate-600 mb-4">Retrieve all data from your sheet with optional pagination.</p>
+                <p className="text-muted-foreground mb-4">Retrieve all data from your sheet with optional pagination.</p>
                 
                 <div className="mb-4">
                   <h4 className="font-medium mb-2">Query Parameters</h4>
@@ -120,7 +122,7 @@ function ApiDocs() {
                 </div>
               </div>
 
-              <hr className="border-slate-200" />
+              <hr className="border-border" />
 
               <div>
                 <div className="flex items-center gap-3 mb-3">
@@ -166,7 +168,7 @@ function ApiDocs() {
                 </div>
               </div>
 
-              <hr className="border-slate-200" />
+              <hr className="border-border" />
 
               <div>
                 <div className="flex items-center gap-3 mb-3">
@@ -260,15 +262,15 @@ function ApiDocs() {
             </div>
           </Card>
 
-          <Card className="p-8 bg-slate-900 text-white">
+          <Card className="p-8 bg-primary text-primary-foreground">
             <h2 className="text-2xl font-semibold mb-4">Error Responses</h2>
-            <p className="text-slate-300 mb-4">All errors return a JSON object with the following structure:</p>
+            <p className="text-primary-foreground/80 mb-4">All errors return a JSON object with the following structure:</p>
             <SyntaxHighlighter language="json" style={vscDarkPlus} customStyle={{ borderRadius: '0.5rem', padding: '1.5rem' }}>
 {`{
   "detail": "Error message describing what went wrong"
 }`}
             </SyntaxHighlighter>
-            <div className="mt-4 space-y-2 text-sm text-slate-300">
+            <div className="mt-4 space-y-2 text-sm text-primary-foreground/80">
               <p><strong className="text-white">401 Unauthorized:</strong> Invalid or missing API key</p>
               <p><strong className="text-white">403 Forbidden:</strong> API key doesn't match sheet</p>
               <p><strong className="text-white">404 Not Found:</strong> Sheet or row not found</p>

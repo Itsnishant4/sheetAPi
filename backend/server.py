@@ -14,18 +14,21 @@ import httpx
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
+import certifi
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
+client = AsyncIOMotorClient(mongo_url, tlsCAFile=certifi.where())
 db = client[os.environ['DB_NAME']]
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
-EMERGENT_AUTH_URL = "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data"
+
+from google.oauth2 import id_token
+from google.auth.transport import requests as google_requests
 
 class User(BaseModel):
     user_id: str
@@ -122,29 +125,56 @@ async def get_user_google_creds(user_id: str) -> Optional[Credentials]:
     if not google_auth:
         return None
     
+    expiry = google_auth.get("token_expiry")
+    if isinstance(expiry, str):
+        expiry = datetime.fromisoformat(expiry)
+    
+    # Google Auth library internal comparisons expect naive datetimes (UTC)
+    if expiry and expiry.tzinfo is not None:
+        expiry = expiry.astimezone(timezone.utc).replace(tzinfo=None)
+
     creds = Credentials(
         token=google_auth.get("access_token"),
         refresh_token=google_auth.get("refresh_token"),
         token_uri="https://oauth2.googleapis.com/token",
         client_id=os.environ.get("GOOGLE_CLIENT_ID"),
-        client_secret=os.environ.get("GOOGLE_CLIENT_SECRET")
+        client_secret=os.environ.get("GOOGLE_CLIENT_SECRET"),
+        expiry=expiry
     )
+    
+    if creds.expired and creds.refresh_token:
+        try:
+            creds.refresh(google_requests.Request())
+            await db.google_auth.update_one(
+                {"user_id": user_id},
+                {"$set": {
+                    "access_token": creds.token,
+                    "token_expiry": creds.expiry
+                }}
+            )
+        except Exception as e:
+            logging.error(f"Failed to refresh token for user {user_id}: {str(e)}")
+            return None
     
     return creds
 
 @api_router.post("/auth/session")
 async def create_session(session_data: SessionCreate, response: Response):
-    async with httpx.AsyncClient() as http_client:
-        try:
-            auth_response = await http_client.get(
-                EMERGENT_AUTH_URL,
-                headers={"X-Session-ID": session_data.session_id},
-                timeout=10.0
-            )
-            auth_response.raise_for_status()
-            user_data = auth_response.json()
-        except Exception as e:
-            raise HTTPException(status_code=401, detail=f"Authentication failed: {str(e)}")
+    try:
+        # Verify the Google ID token
+        idinfo = id_token.verify_oauth2_token(
+            session_data.session_id, 
+            google_requests.Request(), 
+            os.environ.get("GOOGLE_CLIENT_ID")
+        )
+        
+        user_data = {
+            "email": idinfo["email"],
+            "name": idinfo.get("name", idinfo["email"]),
+            "picture": idinfo.get("picture")
+        }
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Invalid Google token: {str(e)}")
     
     user_id = f"user_{uuid.uuid4().hex[:12]}"
     existing_user = await db.users.find_one(
@@ -171,7 +201,7 @@ async def create_session(session_data: SessionCreate, response: Response):
         }
         await db.users.insert_one(user_doc)
     
-    session_token = user_data["session_token"]
+    session_token = uuid.uuid4().hex
     expires_at = datetime.now(timezone.utc) + timedelta(days=7)
     
     session_doc = {
@@ -236,7 +266,7 @@ async def connect_google(oauth_request: GoogleOAuthRequest, user: User = Depends
             "user_id": user.user_id,
             "access_token": credentials.token,
             "refresh_token": credentials.refresh_token,
-            "token_expiry": datetime.now(timezone.utc) + timedelta(hours=1),
+            "token_expiry": (datetime.now(timezone.utc) + timedelta(hours=1)).replace(tzinfo=None),
             "created_at": datetime.now(timezone.utc)
         }
         
@@ -249,11 +279,15 @@ async def connect_google(oauth_request: GoogleOAuthRequest, user: User = Depends
 
 @api_router.get("/google/status")
 async def google_connection_status(user: User = Depends(get_current_user)):
-    google_auth = await db.google_auth.find_one({"user_id": user.user_id}, {"_id": 0})
-    return {"connected": google_auth is not None}
+    creds = await get_user_google_creds(user.user_id)
+    return {"connected": creds is not None}
 
 @api_router.post("/sheets", response_model=Sheet)
 async def create_sheet(sheet_create: SheetCreate, user: User = Depends(get_current_user)):
+    # Validate sheet name: lowercase and no spaces
+    if sheet_create.sheet_name != sheet_create.sheet_name.lower().replace(" ", ""):
+        raise HTTPException(status_code=400, detail="Sheet name must be lowercase and contain no spaces")
+
     creds = await get_user_google_creds(user.user_id)
     if not creds:
         raise HTTPException(status_code=400, detail="Google account not connected")
@@ -327,6 +361,9 @@ async def update_sheet(sheet_id: str, sheet_update: SheetUpdate, user: User = De
     
     update_data = {}
     if sheet_update.sheet_name:
+        # Validate sheet name: lowercase and no spaces
+        if sheet_update.sheet_name != sheet_update.sheet_name.lower().replace(" ", ""):
+            raise HTTPException(status_code=400, detail="Sheet name must be lowercase and contain no spaces")
         update_data["sheet_name"] = sheet_update.sheet_name
     if sheet_update.columns:
         columns_with_id = [{"name": "id", "type": "text"}] + sheet_update.columns

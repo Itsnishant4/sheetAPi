@@ -8,6 +8,7 @@ import { Label } from '../components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { toast } from 'sonner';
 import { ArrowLeft, Edit, Plus, Trash2, Save, ExternalLink, RefreshCw } from 'lucide-react';
+import { ModeToggle } from '../components/mode-toggle';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -57,6 +58,17 @@ function SheetDetail() {
   };
 
   const handleUpdateSchema = async () => {
+    const sanitizedName = editedName.toLowerCase().replace(/\s+/g, '');
+    if (!sanitizedName) {
+      toast.error('Sheet name is required');
+      return;
+    }
+
+    if (editedName !== sanitizedName) {
+      toast.error('Sheet name must be lowercase with no spaces');
+      return;
+    }
+
     try {
       await axios.put(
         `${API}/sheets/${sheetId}`,
@@ -138,25 +150,26 @@ function SheetDetail() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100">
-        <div className="text-lg font-medium text-slate-600">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-lg font-medium text-muted-foreground">Loading...</div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">
-      <nav className="border-b bg-white/50 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-6 py-4">
+    <div className="min-h-screen bg-background text-foreground transition-colors">
+      <nav className="border-b bg-background/50 backdrop-blur-sm sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
           <Button 
             data-testid="back-to-dashboard"
             variant="ghost" 
             onClick={() => navigate('/dashboard')}
-            className="hover:bg-slate-100"
+            className="hover:bg-accent h-10 px-4 rounded-md font-medium"
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back to Dashboard
           </Button>
+          <ModeToggle />
         </div>
       </nav>
 
@@ -165,7 +178,7 @@ function SheetDetail() {
           <div className="flex justify-between items-start mb-4">
             <div>
               <h1 className="text-3xl font-bold tracking-tight mb-2">{sheet.sheet_name}</h1>
-              <p className="text-slate-600">{sheet.schema.length} columns • {data.length} rows</p>
+              <p className="text-muted-foreground">{sheet.schema.length} columns • {data.length} rows</p>
             </div>
             <div className="flex gap-2">
               <Button
@@ -179,7 +192,7 @@ function SheetDetail() {
               <Button
                 data-testid="edit-schema-button"
                 onClick={() => setIsEditingSchema(true)}
-                className="bg-slate-900 hover:bg-slate-800 text-white"
+                className="bg-primary hover:bg-primary/90 text-primary-foreground"
               >
                 <Edit className="h-4 w-4 mr-2" />
                 Edit Schema
@@ -187,25 +200,46 @@ function SheetDetail() {
             </div>
           </div>
 
-          <Card className="p-4">
-            <div className="flex justify-between items-center">
-              <div>
-                <p className="text-xs text-slate-500 mb-1">API Key</p>
-                <code className="text-sm font-mono text-slate-700">{sheet.api_key}</code>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Card className="p-4">
+              <div className="flex justify-between items-center">
+                <div>
+                  <p className="text-xs text-slate-500 mb-1">Sheet ID</p>
+                  <code className="text-sm font-mono text-slate-700">{sheet.sheet_id}</code>
+                </div>
+                <Button
+                  data-testid="copy-sheet-id"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    navigator.clipboard.writeText(sheet.sheet_id);
+                    toast.success('Sheet ID copied');
+                  }}
+                >
+                  Copy
+                </Button>
               </div>
-              <Button
-                data-testid="copy-api-key"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  navigator.clipboard.writeText(sheet.api_key);
-                  toast.success('API key copied');
-                }}
-              >
-                Copy
-              </Button>
-            </div>
-          </Card>
+            </Card>
+            <Card className="p-4">
+              <div className="flex justify-between items-center">
+                <div>
+                  <p className="text-xs text-slate-500 mb-1">API Key</p>
+                  <code className="text-sm font-mono text-slate-700">{sheet.api_key}</code>
+                </div>
+                <Button
+                  data-testid="copy-api-key"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    navigator.clipboard.writeText(sheet.api_key);
+                    toast.success('API key copied');
+                  }}
+                >
+                  Copy
+                </Button>
+              </div>
+            </Card>
+          </div>
         </div>
 
         <Dialog open={isEditingSchema} onOpenChange={setIsEditingSchema}>
@@ -220,7 +254,8 @@ function SheetDetail() {
                   data-testid="edit-sheet-name"
                   id="editSheetName"
                   value={editedName}
-                  onChange={(e) => setEditedName(e.target.value)}
+                  onChange={(e) => setEditedName(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+                  placeholder="my-awesome-sheet"
                 />
               </div>
 
@@ -251,7 +286,7 @@ function SheetDetail() {
                         data-testid={`edit-column-type-${index}`}
                         value={col.type}
                         onChange={(e) => updateColumn(index, 'type', e.target.value)}
-                        className="h-10 px-3 py-2 border border-slate-300 rounded-md bg-white text-sm"
+                        className="h-10 px-3 py-2 border border-input rounded-md bg-background text-sm"
                       >
                         <option value="text">Text</option>
                         <option value="number">Number</option>
@@ -358,7 +393,7 @@ function SheetDetail() {
 
           {data.length === 0 ? (
             <div className="text-center py-12">
-              <p className="text-slate-500 mb-4">No data yet</p>
+              <p className="text-muted-foreground mb-4">No data yet</p>
               <Button 
                 data-testid="add-first-row"
                 size="sm" 
@@ -375,16 +410,16 @@ function SheetDetail() {
                 <thead>
                   <tr className="border-b">
                     {sheet.schema.map((col) => (
-                      <th key={col.name} className="text-left py-3 px-4 text-sm font-semibold text-slate-700">
+                      <th key={col.name} className="text-left py-3 px-4 text-sm font-semibold">
                         {col.name}
                       </th>
                     ))}
-                    <th className="text-right py-3 px-4 text-sm font-semibold text-slate-700">Actions</th>
+                    <th className="text-right py-3 px-4 text-sm font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.map((row, rowIndex) => (
-                    <tr key={rowIndex} className="border-b hover:bg-slate-50">
+                    <tr key={rowIndex} className="border-b hover:bg-muted/50">
                       {sheet.schema.map((col) => (
                         <td key={col.name} className="py-3 px-4 text-sm">
                           {editingRow === row.id && col.name !== 'id' ? (
@@ -399,7 +434,7 @@ function SheetDetail() {
                               className="h-8 text-sm"
                             />
                           ) : (
-                            <span className={col.name === 'id' ? 'font-mono text-xs text-slate-500' : ''}>
+                            <span className={col.name === 'id' ? 'font-mono text-xs text-muted-foreground' : ''}>
                               {row[col.name] || '-'}
                             </span>
                           )}

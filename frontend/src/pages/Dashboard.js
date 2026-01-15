@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
@@ -8,6 +8,7 @@ import { Label } from '../components/ui/label';
 import { Card } from '../components/ui/card';
 import { toast } from 'sonner';
 import { Plus, Database, LogOut, FileText, Trash2, ExternalLink } from 'lucide-react';
+import { ModeToggle } from '../components/mode-toggle';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -39,6 +40,13 @@ function Dashboard() {
 
   const checkGoogleConnection = async () => {
     try {
+      // Check for client-side token first
+      const token = localStorage.getItem('google_access_token');
+      if (token) {
+        setGoogleConnected(true);
+        return;
+      }
+      
       const response = await axios.get(`${API}/google/status`, { withCredentials: true });
       setGoogleConnected(response.data.connected);
     } catch (error) {
@@ -67,10 +75,15 @@ function Dashboard() {
   };
 
   const handleConnectGoogle = () => {
-    const clientId = 'YOUR_GOOGLE_CLIENT_ID';
-    const redirectUri = encodeURIComponent(window.location.origin + '/google-callback');
+    const clientId = process.env.REACT_APP_GOOGLE_CLIENT_ID;
+    const redirectUri = encodeURIComponent(process.env.REACT_APP_GOOGLE_REDIRECT_URI);
     const scope = encodeURIComponent('https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file');
-    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=${scope}&access_type=offline&prompt=consent`;
+    
+    // Generate random state for CSRF protection
+    const state = Math.random().toString(36).substring(7);
+    localStorage.setItem('oauth_state', state);
+
+    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=token&scope=${scope}&include_granted_scopes=true&state=${state}&prompt=consent`;
     window.location.href = authUrl;
   };
 
@@ -89,8 +102,14 @@ function Dashboard() {
   };
 
   const handleCreateSheet = async () => {
-    if (!sheetName.trim()) {
+    const sanitizedName = sheetName.toLowerCase().replace(/\s+/g, '');
+    if (!sanitizedName) {
       toast.error('Sheet name is required');
+      return;
+    }
+
+    if (sheetName !== sanitizedName) {
+      toast.error('Sheet name must be lowercase with no spaces');
       return;
     }
 
@@ -137,15 +156,15 @@ function Dashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100">
-        <div className="text-lg font-medium text-slate-600">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-lg font-medium text-muted-foreground">Loading...</div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">
-      <nav className="border-b bg-white/50 backdrop-blur-sm sticky top-0 z-50">
+    <div className="min-h-screen bg-background text-foreground transition-colors">
+      <nav className="border-b bg-background/50 backdrop-blur-sm sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
           <div className="flex items-center gap-2">
             <Database className="h-8 w-8 text-orange-500" />
@@ -156,7 +175,7 @@ function Dashboard() {
               data-testid="api-docs-nav-button"
               variant="ghost" 
               onClick={() => navigate('/api-docs')}
-              className="hover:bg-slate-100 h-10 px-4 rounded-md font-medium"
+              className="hover:bg-accent h-10 px-4 rounded-md font-medium"
             >
               <FileText className="h-4 w-4 mr-2" />
               API Docs
@@ -169,11 +188,12 @@ function Dashboard() {
               data-testid="logout-button"
               variant="outline" 
               onClick={handleLogout}
-              className="border-slate-300 hover:bg-slate-100 h-10 px-4 rounded-md font-medium"
+              className="border-input hover:bg-accent h-10 px-4 rounded-md font-medium"
             >
               <LogOut className="h-4 w-4 mr-2" />
               Logout
             </Button>
+            <ModeToggle />
           </div>
         </div>
       </nav>
@@ -200,7 +220,7 @@ function Dashboard() {
         <div className="flex justify-between items-center mb-8">
           <div>
             <h2 className="text-3xl font-bold tracking-tight mb-2">Your Sheets</h2>
-            <p className="text-slate-600">Manage your Google Sheets and API keys</p>
+            <p className="text-muted-foreground">Manage your Google Sheets and API keys</p>
           </div>
           {googleConnected && (
             <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
@@ -224,8 +244,8 @@ function Dashboard() {
                       data-testid="sheet-name-input"
                       id="sheetName"
                       value={sheetName}
-                      onChange={(e) => setSheetName(e.target.value)}
-                      placeholder="My Awesome Sheet"
+                      onChange={(e) => setSheetName(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+                      placeholder="my-awesome-sheet"
                       className="w-full"
                     />
                   </div>
@@ -259,7 +279,7 @@ function Dashboard() {
                             data-testid={`column-type-select-${index}`}
                             value={col.type}
                             onChange={(e) => updateColumn(index, 'type', e.target.value)}
-                            className="h-10 px-3 py-2 border border-slate-300 rounded-md bg-white text-sm"
+                            className="h-10 px-3 py-2 border border-input rounded-md bg-background text-sm"
                           >
                             <option value="text">Text</option>
                             <option value="number">Number</option>
@@ -307,9 +327,9 @@ function Dashboard() {
 
         {sheets.length === 0 ? (
           <Card className="p-12 text-center">
-            <Database className="h-16 w-16 text-slate-300 mx-auto mb-4" />
-            <h3 className="text-xl font-semibold mb-2 text-slate-700">No sheets yet</h3>
-            <p className="text-slate-600 mb-6">Create your first sheet to get started with the API</p>
+            <Database className="h-16 w-16 text-muted mx-auto mb-4" />
+            <h3 className="text-xl font-semibold mb-2">No sheets yet</h3>
+            <p className="text-muted-foreground mb-6">Create your first sheet to get started with the API</p>
             {googleConnected && (
               <Button 
                 data-testid="empty-state-create-button"
@@ -342,9 +362,15 @@ function Dashboard() {
                 </div>
                 
                 <div className="space-y-3">
-                  <div className="bg-slate-50 rounded-md p-3">
-                    <p className="text-xs text-slate-500 mb-1">API Key</p>
-                    <code className="text-xs font-mono break-all text-slate-700">{sheet.api_key}</code>
+                  <div className="bg-muted rounded-md p-3">
+                    <div className="mb-2">
+                      <p className="text-xs text-muted-foreground mb-1">Sheet ID</p>
+                      <code className="text-xs font-mono break-all font-medium">{sheet.sheet_id}</code>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground mb-1">API Key</p>
+                      <code className="text-xs font-mono break-all font-medium">{sheet.api_key}</code>
+                    </div>
                   </div>
                   
                   <div className="flex gap-2">
@@ -352,7 +378,7 @@ function Dashboard() {
                       data-testid={`view-sheet-${sheet.sheet_id}`}
                       size="sm"
                       onClick={() => navigate(`/sheets/${sheet.sheet_id}`)}
-                      className="flex-1 bg-slate-900 hover:bg-slate-800 text-white"
+                      className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
                     >
                       View Details
                     </Button>

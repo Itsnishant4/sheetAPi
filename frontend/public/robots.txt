@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://gsheetbridge-olsm8gye7-itsnishant4s-projects.vercel.app/sitemap.xml
