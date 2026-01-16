@@ -77,7 +77,7 @@ function Dashboard() {
   const handleConnectGoogle = () => {
     const clientId = process.env.REACT_APP_GOOGLE_CLIENT_ID;
     const redirectUri = encodeURIComponent(process.env.REACT_APP_GOOGLE_REDIRECT_URI);
-    const scope = encodeURIComponent('https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file');
+    const scope = 'https://www.googleapis.com/auth/spreadsheets%20https://www.googleapis.com/auth/drive.file';
     
     // Generate random state for CSRF protection
     const state = Math.random().toString(36).substring(7);
@@ -136,7 +136,14 @@ function Dashboard() {
       setColumns([{ name: '', type: 'text' }]);
       fetchSheets();
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to create sheet');
+      const errorMessage = error.response?.data?.detail || 'Failed to create sheet';
+      toast.error(errorMessage);
+      
+      if (errorMessage === 'Google account not connected') {
+        // Token mismatch or expiration. Clear local state to force re-auth.
+        localStorage.removeItem('google_access_token');
+        setGoogleConnected(false);
+      }
     } finally {
       setCreating(false);
     }

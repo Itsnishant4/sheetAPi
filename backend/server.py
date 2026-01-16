@@ -45,8 +45,9 @@ class SessionResponse(BaseModel):
     session_token: str
 
 class GoogleOAuthRequest(BaseModel):
-    auth_code: str
-    redirect_uri: str
+    auth_code: Optional[str] = None
+    redirect_uri: Optional[str] = None
+    access_token: Optional[str] = None
 
 class Sheet(BaseModel):
     sheet_id: str
@@ -123,9 +124,12 @@ async def get_user_google_creds(user_id: str) -> Optional[Credentials]:
     )
     
     if not google_auth:
+        logging.warning(f"No Google auth record found for user {user_id}")
         return None
     
     expiry = google_auth.get("token_expiry")
+    logging.info(f"Checking creds for {user_id}, expiry: {expiry}")
+    
     if isinstance(expiry, str):
         expiry = datetime.fromisoformat(expiry)
     
@@ -142,6 +146,14 @@ async def get_user_google_creds(user_id: str) -> Optional[Credentials]:
         expiry=expiry
     )
     
+    if creds.expired:
+        logging.info(f"Creds expired for {user_id}. Refresh token present: {bool(creds.refresh_token)}")
+        if not creds.refresh_token:
+            # Implicit flow tokens cannot be refreshed.
+            # If expired, we must treat as not connected.
+            logging.warning(f"Implicit token expired for {user_id}. Treating as disconnected.")
+            return None
+
     if creds.expired and creds.refresh_token:
         try:
             creds.refresh(google_requests.Request())
@@ -240,40 +252,66 @@ async def logout(request: Request, response: Response):
 @api_router.post("/google/connect")
 async def connect_google(oauth_request: GoogleOAuthRequest, user: User = Depends(get_current_user)):
     try:
-        from google_auth_oauthlib.flow import Flow
+        if oauth_request.access_token:
+            # Client-side implicit flow: we already have the token
+            access_token = oauth_request.access_token
+            # Note: implicit flow tokens don't come with refresh tokens and are short-lived
+            # We treat them as valid until they expire
+            
+            google_auth_doc = {
+                "user_id": user.user_id,
+                "access_token": access_token,
+                "refresh_token": None, # Implicit flow doesn't provide refresh token
+                "token_expiry": (datetime.now(timezone.utc) + timedelta(hours=1)).replace(tzinfo=None),
+                "created_at": datetime.now(timezone.utc)
+            }
+            
+            logging.info(f"Saving Google Auth for user: {user.user_id}")
+            await db.google_auth.delete_many({"user_id": user.user_id})
+            await db.google_auth.insert_one(google_auth_doc)
+            
+            return {"message": "Google account connected successfully"}
+
+        elif oauth_request.auth_code and oauth_request.redirect_uri:
+            # Server-side flow (legacy/alternative)
+            from google_auth_oauthlib.flow import Flow
+            
+            flow = Flow.from_client_config(
+                {
+                    "web": {
+                        "client_id": os.environ.get("GOOGLE_CLIENT_ID"),
+                        "client_secret": os.environ.get("GOOGLE_CLIENT_SECRET"),
+                        "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                        "token_uri": "https://oauth2.googleapis.com/token",
+                        "redirect_uris": [oauth_request.redirect_uri]
+                    }
+                },
+                scopes=[
+                    "https://www.googleapis.com/auth/spreadsheets",
+                    "https://www.googleapis.com/auth/drive.file"
+                ]
+            )
+            flow.redirect_uri = oauth_request.redirect_uri
+            
+            flow.fetch_token(code=oauth_request.auth_code)
+            credentials = flow.credentials
+            
+            google_auth_doc = {
+                "user_id": user.user_id,
+                "access_token": credentials.token,
+                "refresh_token": credentials.refresh_token,
+                "token_expiry": (datetime.now(timezone.utc) + timedelta(hours=1)).replace(tzinfo=None),
+                "created_at": datetime.now(timezone.utc)
+            }
+            
+            await db.google_auth.delete_many({"user_id": user.user_id})
+            await db.google_auth.insert_one(google_auth_doc)
+            
+            return {"message": "Google account connected successfully"}
         
-        flow = Flow.from_client_config(
-            {
-                "web": {
-                    "client_id": os.environ.get("GOOGLE_CLIENT_ID"),
-                    "client_secret": os.environ.get("GOOGLE_CLIENT_SECRET"),
-                    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-                    "token_uri": "https://oauth2.googleapis.com/token",
-                    "redirect_uris": [oauth_request.redirect_uri]
-                }
-            },
-            scopes=[
-                "https://www.googleapis.com/auth/spreadsheets",
-                "https://www.googleapis.com/auth/drive.file"
-            ]
-        )
-        flow.redirect_uri = oauth_request.redirect_uri
-        
-        flow.fetch_token(code=oauth_request.auth_code)
-        credentials = flow.credentials
-        
-        google_auth_doc = {
-            "user_id": user.user_id,
-            "access_token": credentials.token,
-            "refresh_token": credentials.refresh_token,
-            "token_expiry": (datetime.now(timezone.utc) + timedelta(hours=1)).replace(tzinfo=None),
-            "created_at": datetime.now(timezone.utc)
-        }
-        
-        await db.google_auth.delete_many({"user_id": user.user_id})
-        await db.google_auth.insert_one(google_auth_doc)
-        
-        return {"message": "Google account connected successfully"}
+        else:
+            raise HTTPException(status_code=400, detail="Either access_token or auth_code+redirect_uri is required")
+
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to connect Google account: {str(e)}")
 

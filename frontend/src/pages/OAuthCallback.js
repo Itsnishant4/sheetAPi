@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import axios from 'axios';
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 function OAuthCallback() {
   const navigate = useNavigate();
@@ -10,7 +13,7 @@ function OAuthCallback() {
     if (hasProcessed.current) return;
     hasProcessed.current = true;
 
-    const processOAuth = () => {
+    const processOAuth = async () => {
       // Parse the hash fragment
       const fragmentString = window.location.hash.substring(1);
       const params = {};
@@ -31,16 +34,29 @@ function OAuthCallback() {
             return;
         }
 
-        // Store token and verification info
+        // Store token in localStorage
         localStorage.setItem('google_access_token', params['access_token']);
-        // Optional: Store expiration or other metadata if needed
-        // localStorage.setItem('google_token_expires_in', params['expires_in']);
-        // localStorage.setItem('google_token_scope', params['scope']);
+        
+        // Sync token with backend
+        try {
+            await axios.post(
+                `${API}/google/connect`,
+                { 
+                  access_token: params['access_token'] 
+                },
+                { withCredentials: true }
+            );
+            toast.success('Google account connected successfully!');
+        } catch (error) {
+            console.error('Failed to sync token with backend:', error);
+            // Even if backend sync fails, we have the token locally, but backend ops will fail.
+            // Warn the user.
+            toast.warning('Connected locally, but server sync failed. creation features may be limited.');
+        }
 
         // Clean up state
         localStorage.removeItem('oauth_state');
 
-        toast.success('Google account connected successfully!');
         navigate('/dashboard', { replace: true });
       } else if (params['error']) {
          console.error('OAuth error:', params['error']);
