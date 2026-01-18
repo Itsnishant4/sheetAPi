@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { Button } from '../components/ui/button';
@@ -23,22 +23,16 @@ function Dashboard() {
   const [columns, setColumns] = useState([{ name: '', type: 'text' }]);
   const [creating, setCreating] = useState(false);
 
-  useEffect(() => {
-    fetchUser();
-    checkGoogleConnection();
-    fetchSheets();
-  }, []);
-
-  const fetchUser = async () => {
+  const fetchUser = useCallback(async () => {
     try {
       const response = await axios.get(`${API}/auth/me`, { withCredentials: true });
       setUser(response.data);
     } catch (error) {
       navigate('/');
     }
-  };
+  }, [navigate]);
 
-  const checkGoogleConnection = async () => {
+  const checkGoogleConnection = useCallback(async () => {
     try {
       // Check for client-side token first
       const token = localStorage.getItem('google_access_token');
@@ -52,9 +46,9 @@ function Dashboard() {
     } catch (error) {
       console.error('Failed to check Google connection', error);
     }
-  };
+  }, []);
 
-  const fetchSheets = async () => {
+  const fetchSheets = useCallback(async () => {
     try {
       const response = await axios.get(`${API}/sheets`, { withCredentials: true });
       setSheets(response.data);
@@ -63,7 +57,13 @@ function Dashboard() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchUser();
+    checkGoogleConnection();
+    fetchSheets();
+  }, [fetchUser, checkGoogleConnection, fetchSheets]);
 
   const handleLogout = async () => {
     try {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Button } from '../components/ui/button';
@@ -25,12 +25,7 @@ function SheetDetail() {
   const [newRowData, setNewRowData] = useState({});
   const [editingRow, setEditingRow] = useState(null);
 
-  useEffect(() => {
-    fetchSheet();
-    fetchData();
-  }, [sheetId]);
-
-  const fetchSheet = async () => {
+  const fetchSheet = useCallback(async () => {
     try {
       const response = await axios.get(`${API}/sheets/${sheetId}`, { withCredentials: true });
       setSheet(response.data);
@@ -42,9 +37,9 @@ function SheetDetail() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [sheetId, navigate]);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     if (!sheet) return;
     try {
       const response = await axios.get(
@@ -55,7 +50,15 @@ function SheetDetail() {
     } catch (error) {
       console.error('Failed to load data', error);
     }
-  };
+  }, [sheet, sheetId]);
+
+  useEffect(() => {
+    fetchSheet();
+  }, [fetchSheet]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   const handleUpdateSchema = async () => {
     const sanitizedName = editedName.toLowerCase().replace(/\s+/g, '');
